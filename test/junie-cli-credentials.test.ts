@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {extractJunieArgs, junieArgsToString} from "../src/utils/junie-args-parser";
 import {buildJunieCliArgs, buildJunieCliEnv, JUNIE_API_KEY_ENV} from "../src/github/operations/feedback/auto-collect/agent";
 
 /**
@@ -48,10 +49,26 @@ describe("build-junie-flags.sh", () => {
         expect(stdout).not.toMatch(/--[a-z]+-api-key|--auth/);
     });
 
-    test("keeps custom args and does not duplicate --model", () => {
-        const {stdout} = runScript(FLAGS_SCRIPT, {...secrets, MODEL: "gpt", CUSTOM_JUNIE_ARGS: "--model=claude --foo"});
+    test("forwards a slash-separated model without adding provider or credential flags", () => {
+        const {exitCode, stdout} = runScript(FLAGS_SCRIPT, {
+            JUNIE_OPENROUTER_API_KEY: secrets.OPENROUTER_API_KEY,
+            MODEL: "vendor/model-v1.2",
+        });
 
-        expect(stdout).toBe("--model=claude --foo");
+        expect(exitCode).toBe(0);
+        expect(stdout).toBe("--model=vendor/model-v1.2");
+    });
+
+    test("an inline model overrides the workflow model and preserves other arguments", () => {
+        const {args} = extractJunieArgs("Fix this issue.\njunie-args: --model=vendor/model-v1.2 --timeout=30");
+        const {exitCode, stdout} = runScript(FLAGS_SCRIPT, {
+            ...secrets,
+            MODEL: "gpt",
+            CUSTOM_JUNIE_ARGS: junieArgsToString(args),
+        });
+
+        expect(exitCode).toBe(0);
+        expect(stdout).toBe("--model=vendor/model-v1.2 --timeout=30");
     });
 
     test("prints nothing when there is nothing to pass", () => {

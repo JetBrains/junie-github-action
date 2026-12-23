@@ -154,7 +154,7 @@ Each recipe includes complete workflows, prompts, and configuration examples you
 |-------|-------------|------------|
 | `prompt` | Custom instructions for Junie. Special values: `code-review` for PR reviews, `fix-ci` for CI failure analysis, `minor-fix` for quick PR adjustments. See [Cookbook](COOKBOOK.md) for examples. | -          |
 | `junie_version` | Junie CLI version to install | `4289.5`        |
-| `model` | Model to use for the primary agent. Available: `sonnet`, `opus`, `gpt`, `gpt-codex`, `gemini-pro`, `gemini-flash`, `grok` | -          |
+| `model` | Model forwarded to the Junie CLI as `--model=<value>`. Examples include `sonnet`, `opus`, `gpt`, `gpt-codex`, `gemini-pro`, `gemini-flash`, `grok`. | -          |
 | `junie_work_dir` | Working directory for Junie files | `/tmp/junie-work` |
 | `upload_artifacts` | Upload `junie_work_dir` (task input, CLI output JSON) as the `junie-artifacts` workflow artifact for troubleshooting. Files are copied and known secrets are redacted from the copy before upload. See [Security Considerations](#security-considerations). | `true` |
 | `upload_junie_logs` | ⚠️ Additionally include Junie CLI logs and full session transcripts (`~/.junie/logs`, `~/.junie/sessions`) in the artifact. Transcripts contain everything the agent saw and ran, including the environment of the Junie process. Enable only temporarily for debugging. | `false` |
@@ -244,9 +244,18 @@ Instead of a Junie API key, you can bring your own AI provider key. The followin
 - uses: JetBrains/junie-github-action@v1
   with:
     openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+    model: "vendor/model-name"  # Replace with a model supported by your Junie CLI
 ```
 
 > **Note:** Provide either `junie_api_key` **or** one of the BYOK keys — not both. All API keys are automatically masked in workflow logs.
+
+#### Selecting a model with OpenRouter
+
+First check which models your key can use. In the same Junie CLI version as your workflow, run `/account`, choose OpenRouter under **Use your own API key**, then run `/model`. Replace `vendor/model-name` above with the identifier of an available model. See [OpenRouter setup in Junie](https://junie.jetbrains.com/docs/byok-openrouter.html).
+
+The action passes `openrouter_api_key` through `JUNIE_OPENROUTER_API_KEY` and forwards the model name to the CLI unchanged, including slashes. The CLI determines which models it supports. An OpenRouter catalog ID alone does not guarantee support. See [Junie model selection](https://junie.jetbrains.com/docs/junie-cli-model-selection.html) and [custom model profiles](https://junie.jetbrains.com/docs/custom-llm-models.html).
+
+An inline `junie-args: --model=vendor/model-name` overrides the workflow's `model` input. Use the equals sign and keep secrets out of `junie-args` because the action logs CLI flags.
 
 ### Outputs
 
