@@ -1,7 +1,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 
-const actionYaml = readFileSync("action.yml", "utf-8");
+const actionYaml = readFileSync("action.yml", "utf-8").replace(/\r\n/g, "\n");
 
 describe("action.yml", () => {
     test("pushes commits created directly on the working branch", () => {
@@ -171,13 +171,46 @@ describe("action.yml", () => {
             expect(scripts.length).toBeGreaterThan(5);
             expect(scripts.filter((script) => script.text.includes("${{"))).toEqual([]);
         });
+    });
 
-        test("Install Junie validates junie_version before using it", () => {
-            const installStep = actionYaml.match(/- name: Install Junie[\s\S]*?(?=\n\s{4}- (?:name|uses):)/)?.[0] ?? "";
+    describe("Install Junie", () => {
+        const unix = actionYaml.match(/- name: Install Junie\n[\s\S]*?(?=\n    - name:)/)?.[0] ?? "";
+        const windows = actionYaml.match(/- name: Install Junie on Windows\n[\s\S]*?(?=\n    - name:)/)?.[0] ?? "";
 
-            expect(installStep).toContain("JUNIE_VERSION_INPUT: ${{ inputs.junie_version }}");
-            expect(installStep).toContain('[[ "${JUNIE_VERSION_INPUT}" =~ ^([0-9]+(\\.[0-9]+)*)?$ ]]');
-            expect(installStep).toContain("exit 1");
+        test("selects one installer for normal runs and feedback collection", () => {
+            const needed = "(steps.prepare.outputs.SHOULD_SKIP != 'true' || steps.prepare.outputs.AUTO_COLLECT_FEEDBACK == 'true')";
+            expect(unix).toContain(`if: runner.os != 'Windows' && ${needed}`);
+            expect(windows).toContain(`if: runner.os == 'Windows' && ${needed}`);
+        });
+
+        test("Linux and macOS retain version validation and shell installers", () => {
+            expect(unix).toContain("shell: bash");
+            expect(unix).toContain("JUNIE_VERSION_INPUT: ${{ inputs.junie_version }}");
+            expect(unix).toContain('[[ "${JUNIE_VERSION_INPUT}" =~ ^([0-9]+(\\.[0-9]+)*)?$ ]]');
+            expect(unix).toContain("exit 1");
+            expect(unix).toContain("https://junie.jetbrains.com/install-nightly.sh");
+            expect(unix).toContain('https://junie.jetbrains.com/install.sh | JUNIE_VERSION="${JUNIE_VERSION_INPUT}" bash');
+        });
+
+        test("Windows validates the version before downloading the PowerShell installer", () => {
+            expect(windows).toContain("shell: pwsh");
+            expect(windows).toContain("JUNIE_VERSION_INPUT: ${{ inputs.junie_version }}");
+            expect(windows).toContain("-ceq 'latest'");
+            expect(windows).toContain("https://junie.jetbrains.com/install-nightly.ps1");
+            expect(windows).toContain(String.raw`-match '\A([0-9]+(\.[0-9]+)*)?\z'`);
+            expect(windows).toContain("$env:JUNIE_VERSION = $env:JUNIE_VERSION_INPUT");
+            expect(windows).toContain("https://junie.jetbrains.com/install.ps1");
+            expect(windows).toMatch(/throw 'Invalid junie_version[\s\S]*Invoke-RestMethod -Uri \$url/);
+        });
+
+        test("Windows exposes the executable to feedback collection and Run Junie", () => {
+            expect(windows).toContain("Join-Path $data 'current'");
+            expect(windows).toContain("versions/$version/junie");
+            expect(windows).toContain("Join-Path $bin 'junie.exe'");
+            expect(windows).toContain("$bin >> $env:GITHUB_PATH");
+            for (const step of ["Auto-collect code review feedback", "Run Junie"]) {
+                expect(actionYaml.indexOf(windows)).toBeLessThan(actionYaml.indexOf(`- name: ${step}`));
+            }
         });
     });
 });

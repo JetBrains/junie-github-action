@@ -297,7 +297,7 @@ runs:
 
 
     - name: Install Junie
-      if: steps.prepare.outputs.SHOULD_SKIP != 'true' || steps.prepare.outputs.AUTO_COLLECT_FEEDBACK == 'true'
+      if: runner.os != 'Windows' && (steps.prepare.outputs.SHOULD_SKIP != 'true' || steps.prepare.outputs.AUTO_COLLECT_FEEDBACK == 'true')
       shell: bash
       env:
         # Passed via env, never interpolated into the script: the input may come from untrusted event data (JUNIE-6113)
@@ -311,6 +311,38 @@ runs:
           echo "::error::Invalid junie_version: expected \"latest\" or a version like 4020.10"
           exit 1
         fi
+
+    - name: Install Junie on Windows
+      if: runner.os == 'Windows' && (steps.prepare.outputs.SHOULD_SKIP != 'true' || steps.prepare.outputs.AUTO_COLLECT_FEEDBACK == 'true')
+      shell: pwsh
+      env:
+        JUNIE_VERSION_INPUT: ${{ inputs.junie_version }}
+      run: |
+        $env:JUNIE_VERSION = $null
+        if ($env:JUNIE_VERSION_INPUT -ceq 'latest') {
+          $url = 'https://junie.jetbrains.com/install-nightly.ps1'
+        } elseif ([string]$env:JUNIE_VERSION_INPUT -match '\A([0-9]+(\.[0-9]+)*)?\z') {
+          $env:JUNIE_VERSION = $env:JUNIE_VERSION_INPUT
+          $url = 'https://junie.jetbrains.com/install.ps1'
+        } else {
+          throw 'Invalid junie_version: expected "latest" or a version like 4020.10'
+        }
+        & ([scriptblock]::Create((Invoke-RestMethod -Uri $url)))
+
+        # The installer puts junie.bat on PATH. Both Git Bash and Bun.spawn
+        # need the native executable so arguments do not go through cmd.exe.
+        $data = Join-Path $HOME '.local/share/junie'
+        $version = (Get-Content -LiteralPath (Join-Path $data 'current') -Raw -ErrorAction Stop).Trim()
+        if ($version -notmatch '\A[0-9]+(\.[0-9]+)*\z') {
+          throw 'Invalid installed Junie version'
+        }
+        $bin = Join-Path $data "versions/$version/junie"
+        if (!(Test-Path -LiteralPath (Join-Path $bin 'junie.exe') -PathType Leaf)) {
+          throw 'Junie executable not found after installation'
+        }
+        $bin >> $env:GITHUB_PATH
+        "JUNIE_DATA=$data" >> $env:GITHUB_ENV
+        "EJ_RUNNER_PWD=$PWD" >> $env:GITHUB_ENV
 
     - name: Auto-collect code review feedback
       if: steps.prepare.outputs.AUTO_COLLECT_FEEDBACK == 'true'
