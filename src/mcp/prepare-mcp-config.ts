@@ -1,8 +1,8 @@
 import {GITHUB_API_URL} from "../github/api/config";
 import * as core from "@actions/core";
 import {OUTPUT_VARS} from "../constants/environment";
-import {mkdir, writeFile} from "fs/promises";
-import {join} from "path";
+import {mkdir, mkdtemp, realpath, rename, rm, writeFile} from "fs/promises";
+import {isAbsolute, join, relative, sep} from "path";
 import {homedir} from 'os';
 import {BranchInfo} from "../github/operations/branch";
 import {isFixCIEvent, isJiraWorkflowDispatchEvent, isYouTrackWorkflowDispatchEvent, JunieExecutionContext} from "../github/context";
@@ -18,6 +18,9 @@ type PrepareConfigParams = {
     configDir?: string;
 };
 
+export function defaultMcpConfigDir(): string {
+    return join(process.env.JUNIE_HOME || join(homedir(), '.junie'), 'mcp');
+}
 
 export async function prepareMcpConfig(
     params: PrepareConfigParams,
@@ -29,7 +32,7 @@ export async function prepareMcpConfig(
         allowedMcpServers,
         prNumber,
         commitSha,
-        configDir = join(homedir(), '.junie', 'mcp'),
+        configDir = defaultMcpConfigDir(),
     } = params;
     const owner = context.payload.repository.owner.login
     const repo = context.payload.repository.name
@@ -134,12 +137,25 @@ export async function prepareMcpConfig(
     const configJsonString = JSON.stringify(baseMcpConfig, null, 2);
     core.setOutput(OUTPUT_VARS.EJ_MCP_CONFIG, configJsonString);
 
-    // Create ~/.junie directory if it doesn't exist
     await mkdir(configDir, {recursive: true});
-
-    // Write mcp.json config file to ~/.junie/mcp.json
+    // The action may commit workspace changes, and this file contains tokens.
+    if (params.configDir === undefined && process.env.JUNIE_HOME) {
+        const workspace = await realpath(process.env.GITHUB_WORKSPACE || process.cwd());
+        const path = relative(workspace, await realpath(configDir));
+        if (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)) {
+            throw new Error("JUNIE_HOME must keep the MCP configuration outside the workspace");
+        }
+    }
     const mcpConfigPath = join(configDir, 'mcp.json');
-    await writeFile(mcpConfigPath, configJsonString, 'utf-8');
+    // Replace any existing symlink instead of following it when writing credentials.
+    const staging = await mkdtemp(join(configDir, '.mcp-'));
+    try {
+        const file = join(staging, 'mcp.json');
+        await writeFile(file, configJsonString, {mode: 0o600});
+        await rename(file, mcpConfigPath);
+    } finally {
+        await rm(staging, {recursive: true, force: true});
+    }
 
     console.log(`Enabled MCP servers: ${enabledServers.join(', ')}`);
 
