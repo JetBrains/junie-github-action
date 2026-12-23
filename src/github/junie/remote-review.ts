@@ -12,5 +12,6 @@ export function supportsRemoteReview(version: string): boolean {
 }
 
 export function isRemoteReview(context: JunieExecutionContext): boolean {
-    return isCodeReviewEvent(context) && supportsRemoteReview(context.inputs.junieVersion);
+    // Remote reviews publish their own summary and cannot update the action's workflow comment.
+    return !context.inputs.useSingleComment && isCodeReviewEvent(context) && supportsRemoteReview(context.inputs.junieVersion);
 }

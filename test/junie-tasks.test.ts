@@ -479,16 +479,17 @@ describe("prepareJunieTask", () => {
         });
 
         test.each([
-            ["latest", true],
-            ["3419", true],
-            ["3418.9", false],
-            ["", false],
-        ])("should choose the remote review target for Junie '%s' (remote: %p)", async (junieVersion, remote) => {
+            ["latest", false, true],
+            ["latest", true, false],
+            ["3419", false, true],
+            ["3418.9", false, false],
+            ["", false, false],
+        ])("Junie '%s' with useSingleComment=%p uses remote review: %p", async (junieVersion, useSingleComment, remote) => {
             const context = createMockContext({
                 eventName: "pull_request",
                 isPR: true,
                 entityNumber: 123,
-                inputs: {prompt: "code-review", junieVersion},
+                inputs: {prompt: "code-review", junieVersion, useSingleComment},
                 payload: {
                     pull_request: {number: 123, title: "Test PR", updated_at: "2024-01-01T00:00:00Z"},
                     repository: {owner: {login: "owner"}, name: "repo"}
