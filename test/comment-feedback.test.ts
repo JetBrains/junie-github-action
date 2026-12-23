@@ -559,15 +559,18 @@ describe("Comment Feedback Operations", () => {
     });
 
     test.each([
-      ["3419", false],
-      ["latest", false],
-      ["3418", true],
-      ["", true],
-      ["unknown", true],
-    ])("should publish the code review summary for Junie '%s': %p", async (junieVersion, published) => {
+      ["3419", false, false],
+      ["latest", false, false],
+      ["latest", true, true],
+      ["3418", false, true],
+      ["", false, true],
+      ["unknown", false, true],
+    ])("Junie '%s' with useSingleComment=%p publishes the summary: %p", async (junieVersion, useSingleComment, published) => {
+      const parsedContext = codeReviewContext(junieVersion);
+      parsedContext.inputs.useSingleComment = useSingleComment;
       const data: FinishFeedbackData = {
         ...baseFinishData,
-        parsedContext: codeReviewContext(junieVersion),
+        parsedContext,
         isJobFailed: false,
         successData: {
           actionToDo: "WRITE_COMMENT",
@@ -581,7 +584,9 @@ describe("Comment Feedback Operations", () => {
 
       expect(updateCommentSpy).toHaveBeenCalledTimes(published ? 1 : 0);
       expect(deleteCommentSpy).toHaveBeenCalledTimes(published ? 0 : 1);
+      expect(createCommentSpy).not.toHaveBeenCalled();
       if (published) {
+        expect(updateCommentSpy.mock.calls[0][0].comment_id).toBe(12345);
         expect(updateCommentSpy.mock.calls[0][0].body).toContain("Here are my findings...");
       }
     });

@@ -57,6 +57,16 @@ describe("prepareMcpConfig inline comment server", () => {
         expect(result.mcpServers.includes("github_inline_comment")).toBe(enabled);
     });
 
+    test("single-comment reviews keep inline comments available through MCP", async () => {
+        const context = createContext(CODE_REVIEW_ACTION, "latest");
+        context.inputs.useSingleComment = true;
+
+        const result = await prepare(context, 7);
+
+        expect(result.enabledServers).toContain("mcp_github_inline_comment_server");
+        expect(result.mcpServers).toContain("github_inline_comment");
+    });
+
     test("non-review PR run keeps the server for a remote review capable Junie", async () => {
         const result = await prepare(createContext("Fix the typo", "latest"), 7);
 
